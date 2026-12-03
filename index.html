@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Document Reader — OCR + Transliteration</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif;color:#172033;background:#f3f6fb}
+*{box-sizing:border-box}body{margin:0;padding:20px}.wrap{max-width:960px;margin:auto}h1{margin:0 0 8px;font-size:clamp(25px,4vw,36px)}p{line-height:1.55;color:#526078}
+.card{background:#fff;border:1px solid #e1e7f0;border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 5px 20px #1720330a}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}input,select,button{font:inherit;border-radius:10px;padding:11px;border:1px solid #cbd5e1}
+button{cursor:pointer;background:#155eef;color:white;border:0;font-weight:650}button.secondary{background:#eaf0ff;color:#1746a2}
+#preview{max-width:100%;max-height:350px;display:none;margin-top:12px;border-radius:10px}
+.muted,.status{font-size:14px;color:#64748b;white-space:pre-wrap}.field{border:1px solid #e5eaf2;border-radius:12px;padding:12px;margin:10px 0}
+.field h3{margin:0 0 7px;font-size:16px}.value{font-size:18px;overflow-wrap:anywhere;margin:5px 0}
+.line{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #edf0f5}.line:last-child{border:0}
+.alt{color:#1746a2;margin-top:6px;overflow-wrap:anywhere}#results{display:none}.warn{background:#fff8e6;border-color:#f3d58a}
+@media(max-width:600px){body{padding:12px}.line{grid-template-columns:1fr}}
+</style></head><body><main class="wrap">
+<h1>Document Reader</h1>
+<p>ডকুমেন্টের ছবি থেকে বাংলা ও English লেখা বের করুন। বাংলা শব্দ English অক্ষরে (যেমন আমি → Ami) এবং প্রয়োজনে English উচ্চারণ বাংলা অক্ষরে (Ami → আমি) লিখুন। এটি Translation নয়, Transliteration.</p>
+<section class="card"><h2>১. ছবি নির্বাচন করুন</h2>
+<div class="row"><input id="file" type="file" accept="image/*" capture="environment">
+<select id="kind"><option value="auto">ডকুমেন্ট: Auto</option><option value="nid">NID Card</option><option value="birth">জন্মনিবন্ধন</option></select></div>
+<img id="preview" alt="Document preview">
+<p class="muted">পরিষ্কার ও সোজা ছবি তুলুন। OCR ব্রাউজারে চলে; ছবি সার্ভারে পাঠানো হয় না।</p></section>
+<section class="card"><h2>২. লেখা বের করুন</h2>
+<button id="run">OCR শুরু করুন</button><div id="status" class="status" role="status"></div>
+<p class="muted">প্রথমবার OCR-এর বাংলা/English ভাষার ডেটা ইন্টারনেট থেকে নামবে। কোনো API key বা অনুবাদ সার্ভার লাগে না।</p></section>
+<section class="card" id="results"><h2>৩. পরিচয়পত্রের তথ্য</h2><div id="fields"></div>
+<h2>৪. প্রতিটি লাইন ও লিপ্যন্তর</h2><div id="sentences"></div>
+<div class="row"><button class="secondary" id="copyAll">সব OCR লেখা কপি</button><button class="secondary" id="copyRoman">সব Roman লেখা কপি</button></div></section>
+<section class="card warn"><b>নোট:</b><p class="muted">বাংলা → Roman লিপ্যন্তর আনুমানিক উচ্চারণভিত্তিক; একাধিক বানান হতে পারে। English শব্দ যেমন “I” অপরিবর্তিত থাকবে—এটি “আমি”তে অনুবাদ হবে না। Roman → বাংলা অপশনটি উচ্চারণভিত্তিক এবং সব নামের ক্ষেত্রে শতভাগ নির্ভুল নয়। NID/জন্মনিবন্ধনের নাম ও নম্বর মূল কার্ডের সঙ্গে মিলিয়ে নেবেন।</p></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+// Simple local transliteration rules. No translation API or network request for text.
+const bnVowels={"অ":"ô","আ":"a","ই":"i","ঈ":"ii","উ":"u","ঊ":"uu","ঋ":"ri","এ":"e","ঐ":"oi","ও":"o","ঔ":"ou"};
+const bnCons={"ক":"k","খ":"kh","গ":"g","ঘ":"gh","ঙ":"ng","চ":"ch","ছ":"chh","জ":"j","ঝ":"jh","ঞ":"ñ","ট":"ṭ","ঠ":"ṭh","ড":"ḍ","ঢ":"ḍh","ণ":"ṇ","ত":"t","থ":"th","দ":"d","ধ":"dh","ন":"n","প":"p","ফ":"ph","ব":"b","ভ":"bh","ম":"m","য":"j","য়":"y","র":"r","ল":"l","শ":"sh","ষ":"ṣ","স":"s","হ":"h","ড়":"ṛ","ঢ়":"ṛh","ৎ":"t","ং":"ng","ঃ":"h","ঁ":"n"};
+const signs={"া":"a","ি":"i","ী":"ii","ু":"u","ূ":"uu","ৃ":"ri","ে":"e","ৈ":"oi","ো":"o","ৌ":"ou"};
+const virama="্", hasBn=s=>/[\u0980-\u09FF]/.test(s);
+function bnToRoman(s){
+ let out="";
+ for(let i=0;i<s.length;i++){
+  let c=s[i];
+  if(bnVowels[c]){out+=bnVowels[c];continue}
+  if(bnCons[c]){
+   let v=bnCons[c], next=s[i+1];
+   if(next===virama){out+=v;i++;continue}
+   if(signs[next]){out+=v+signs[next];i++;continue}
+   if(next==="়"){out+=v;i++;continue}
+   // inherent অ is represented as "o" at word end, "ô" internally
+   out+=v+(i===s.length-1||/[\s,.;:!?।]/.test(s[i+1]||"")?"o":"ô");continue;
+  }
+  out+=c;
+ }
+ return out.replace(/ô/g,"o").replace(/([a-z])o(?=[\s,.;:!?।]|$)/g,"$1");
+}
+function romanToBn(s){
+ // Conservative phonetic mapping: keep standalone English words/numerals that do not look like Bangla transliteration.
+ const map=[["kh","খ"],["gh","ঘ"],["chh","ছ"],["ch","চ"],["jh","ঝ"],["th","থ"],["dh","ধ"],["ph","ফ"],["bh","ভ"],["sh","শ"],["ng","ং"],["aa","া"],["ii","ী"],["uu","ূ"],["oi","ৈ"],["ou","ৌ"]];
+ let out="";
+ for(const token of s.split(/(\s+|[.,!?;:()[\]{}]+)/)){
+  if(!token || /^\s+$|^[.,!?;:()[\]{}]+$/.test(token)){out+=token;continue}
+  if(!/^[A-Za-z]+$/.test(token)){out+=token;continue}
+  const low=token.toLowerCase();
+  // Do not turn common English pronouns/words into Bengali (especially I).
+  if(["i","you","he","she","we","they","the","is","are","my","your","name","father","mother"].includes(low)){out+=token;continue}
+  let t=low; for(const [a,b] of map)t=t.replaceAll(a,b);
+  const chars={"a":"আ","b":"ব","c":"ক","d":"দ","e":"এ","f":"ফ","g":"গ","h":"হ","i":"ই","j":"জ","k":"ক","l":"ল","m":"ম","n":"ন","o":"ও","p":"প","q":"ক","r":"র","s":"স","t":"ত","u":"উ","v":"ভ","w":"ও","x":"ক্স","y":"য়","z":"জ"};
+  let converted="";
+  for(const ch of t)converted+=chars[ch]||ch;
+  // Add virama between consecutive consonants approximately.
+  converted=converted.replace(/([বকদফগহজকলমনপরসতভজ])(?=[বকদফগহজকলমনপরসতভজ])/g,"$1্");
+  out+=converted;
+ }
+ return out;
+}
+const $=id=>document.getElementById(id);let fullText="",romanAll=[];
+$("file").onchange=e=>{let f=e.target.files[0];if(f){$("preview").src=URL.createObjectURL(f);$("preview").style.display="block"}};
+function copy(t,b){navigator.clipboard.writeText(t).then(()=>{let x=b.textContent;b.textContent="কপি হয়েছে ✓";setTimeout(()=>b.textContent=x,1200)}).catch(()=>alert("Clipboard permission দিন"))}
+function clean(s){return s.replace(/\s+/g," ").trim()}
+function splitLines(s){return s.split(/\n+/).map(clean).filter(x=>x.length>1)}
+function findVal(text,labels){
+ const lines=text.split(/\n/).map(clean).filter(Boolean);
+ for(let i=0;i<lines.length;i++)for(const label of labels){
+  const re=new RegExp("^"+label+"\\s*[:：-]?\\s*(.*)$","i"),m=lines[i].match(re);
+  if(m){if(m[1]&&m[1].length>1)return m[1];if(lines[i+1])return lines[i+1]}
+ }return "";
+}
+function field(label,value){
+ let d=document.createElement("div");d.className="field";let h=document.createElement("h3");h.textContent=label;let v=document.createElement("div");v.className="value";v.textContent=value||"শনাক্ত হয়নি";let b=document.createElement("button");b.className="secondary";b.textContent="কপি";b.disabled=!value;b.onclick=()=>copy(value,b);d.append(h,v,b);$("fields").append(d);
+}
+function addLine(s){
+ const roman=hasBn(s)?bnToRoman(s):s;romanAll.push(roman);
+ let d=document.createElement("div");d.className="line";let left=document.createElement("div");let src=document.createElement("div");src.textContent=s;let alt=document.createElement("div");alt.className="alt";alt.textContent="Roman / লিপ্যন্তর: "+roman;left.append(src,alt);
+ let b=document.createElement("button");b.className="secondary";b.textContent="মূল লেখা কপি";b.onclick=()=>copy(s,b);
+ let c=document.createElement("button");c.className="secondary";c.textContent="লিপ্যন্তর কপি";c.onclick=()=>copy(roman,c);
+ let right=document.createElement("div");right.className="row";right.append(b,c);d.append(left,right);$("sentences").append(d);
+}
+$("run").onclick=async()=>{
+ let f=$("file").files[0];if(!f){$("status").textContent="আগে ছবি নির্বাচন করুন";return}
+ $("run").disabled=true;$("status").textContent="OCR চলছে…";$("fields").innerHTML="";$("sentences").innerHTML="";romanAll=[];
+ try{
+  const r=await Tesseract.recognize(f,"ben+eng",{logger:m=>{if(m.status)$("status").textContent=m.status+(m.progress!==undefined?" "+Math.round(m.progress*100)+"%":"")}});
+  fullText=r.data.text.trim();if(!fullText)throw Error("কোনো লেখা পাওয়া যায়নি");
+  const vals={name:findVal(fullText,["Name","নাম"]),father:findVal(fullText,["Father.?s? Name","পিতার নাম","পিতা"]),mother:findVal(fullText,["Mother.?s? Name","মাতার নাম","মাতা"]),dob:findVal(fullText,["Date of Birth","জন্ম তারিখ","জন্মতারিখ"]),id:findVal(fullText,["NID No","National ID","নিবন্ধন নম্বর","জন্ম নিবন্ধন নম্বর"])};
+  field("নাম / Name",vals.name);field("বাবার নাম / Father's Name",vals.father);field("মায়ের নাম / Mother's Name",vals.mother);field("জন্মতারিখ / Date of Birth",vals.dob);field("ID / Registration Number",vals.id);
+  splitLines(fullText).forEach(addLine);$("results").style.display="block";$("status").textContent="সম্পন্ন। প্রতিটি লাইনের লিপ্যন্তর আলাদাভাবে কপি করতে পারবেন।";
+ }catch(e){$("status").textContent="সমস্যা: "+e.message}finally{$("run").disabled=false}
+};
+$("copyAll").onclick=()=>copy(fullText,$("copyAll"));$("copyRoman").onclick=()=>copy(romanAll.join("\n"),$("copyRoman"));
+</script></body></html>
